@@ -25,23 +25,26 @@ The parsers use only the standard library.
 
 ## Environment variables
 
-Trim the text, treat an empty variable as missing and name the variable in the warning:
+Package `environment` returns the default for a missing or invalid variable:
 
 ```go
-func retention(fallback time.Duration) time.Duration {
-	text := strings.TrimSpace(os.Getenv("ORDERS_RETENTION"))
-	if text == "" {
-		return fallback
-	}
-	length, err := settings.ParseDuration(text)
-	if err != nil {
-		slog.Warn("using the default because the variable is invalid",
-			"variable", "ORDERS_RETENTION", "error", err)
-		return fallback
-	}
-	return length
-}
+import "github.com/jacob2161/settings/environment"
+
+retention := environment.Duration("ORDERS_RETENTION", 7*24*time.Hour)
+deleteExpired := environment.SafeBool("ORDERS_DELETE_EXPIRED",
+	environment.Fallbacks{Missing: true, Invalid: false})
 ```
+
+- There are readers for `Bool`, `Duration`, `Size`, `Int` and `Float`. They ignore surrounding
+  spaces and treat an empty variable as missing.
+- An invalid variable logs one warning per process with its name and an example, never its text.
+  Warnings go to `slog.Default()`, so configure it before the first read.
+- Use `SafeBool` when the default deletes, shares or exposes something, and set `Invalid` to the
+  side that doesn't. A typo then can't leave the switch on.
+- Check ranges yourself, because a duration or a whole number can be negative.
+
+A bad flag stops the program with an error. A bad variable only warns, so that one typo doesn't
+keep a service from starting. Use the parsers directly if you want an error instead.
 
 ## Cobra flags
 

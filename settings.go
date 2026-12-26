@@ -2,7 +2,8 @@
 // configuration files. It gives sizes, durations and on/off values one format in every program.
 //
 // Errors describe the accepted format and never repeat the rejected text, because a misplaced
-// secret could end up in a log. The parsers don't ignore surrounding spaces.
+// secret could end up in a log. The parsers don't ignore surrounding spaces, but
+// package environment does.
 package settings
 
 import (
