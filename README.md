@@ -28,11 +28,21 @@ The parsers use only the standard library.
 Package `environment` returns the default for a missing or invalid variable:
 
 ```go
-import "github.com/jacob2161/settings/environment"
+package main
 
-retention := environment.Duration("ORDERS_RETENTION", 7*24*time.Hour)
-deleteExpired := environment.SafeBool("ORDERS_DELETE_EXPIRED",
-	environment.Fallbacks{Missing: true, Invalid: false})
+import (
+	"fmt"
+	"time"
+
+	"github.com/jacob2161/settings/environment"
+)
+
+func main() {
+	retention := environment.Duration("ORDERS_RETENTION", 7*24*time.Hour)
+	deleteExpired := environment.SafeBool("ORDERS_DELETE_EXPIRED",
+		environment.Fallbacks{Missing: true, Invalid: false})
+	fmt.Println(retention, deleteExpired)
+}
 ```
 
 - There are readers for `Bool`, `Duration`, `Size`, `Int` and `Float`. They ignore surrounding

@@ -3,6 +3,7 @@ package environment
 import (
 	"bytes"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,34 +20,47 @@ func recordWarnings(t *testing.T) *bytes.Buffer {
 	return &logs
 }
 
-// TestReaders gives every reader a good, padded, empty, missing and invalid variable.
+// unsetVariable removes a variable that the caller's environment may contain, until the test ends.
+func unsetVariable(t *testing.T, name string) {
+	t.Helper()
+	t.Setenv(name, "") // This puts the original back after the test.
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestReaders gives every reader a good, padded, empty, missing and invalid variable. The readers
+// share one log, which shows that a warning about one name doesn't suppress the next.
 func TestReaders(t *testing.T) {
+	logs := recordWarnings(t)
 	for name, reader := range map[string]struct {
 		read     func(name string) any
 		text     string
 		want     any
 		fallback any
 		invalid  string
+		example  string
 	}{
 		"BOOL": {
-			func(name string) any { return Bool(name, true) }, "Off", false, true, "flase",
+			func(name string) any { return Bool(name, true) }, "Off", false, true, "flase", "true",
 		},
 		"SAFE": {
 			func(name string) any { return SafeBool(name, Fallbacks{Missing: true, Invalid: true}) },
-			"n", false, true, "disabled",
+			"n", false, true, "disabled", "true",
 		},
 		"DURATION": {
 			func(name string) any { return Duration(name, time.Minute) },
-			"1w2d", 9 * 24 * time.Hour, time.Minute, "3600",
+			"1w2d", 9 * 24 * time.Hour, time.Minute, "3600", "7d",
 		},
 		"SIZE": {
-			func(name string) any { return Size(name, 7) }, "1.5Ki", int64(1536), int64(7), "48GB",
+			func(name string) any { return Size(name, 7) }, "1.5Ki", int64(1536), int64(7), "48GB", "32Gi",
 		},
-		"INT":   {func(name string) any { return Int(name, 7) }, "-12", -12, 7, "twelve"},
-		"FLOAT": {func(name string) any { return Float(name, 7) }, "0.25", 0.25, 7.0, "0,25"},
+		"INT":   {func(name string) any { return Int(name, 7) }, "-12", -12, 7, "twelve", "100"},
+		"FLOAT": {func(name string) any { return Float(name, 7) }, "0.25", 0.25, 7.0, "0,25", "0.5"},
 	} {
-		logs := recordWarnings(t)
+		logs.Reset()
 		variable := "EXAMPLE_" + name
+		unsetVariable(t, variable+"_MISSING")
 		if setting := reader.read(variable + "_MISSING"); setting != reader.fallback {
 			t.Errorf("%s: a missing variable gives %v, want %v", name, setting, reader.fallback)
 		}
@@ -71,8 +85,11 @@ func TestReaders(t *testing.T) {
 			}
 		}
 		diagnostic := logs.String()
-		if strings.Count(diagnostic, "variable="+variable) != 1 || !strings.Contains(diagnostic, "example=") ||
-			!strings.Contains(diagnostic, "error=\"must be ") {
+		complete := strings.Count(diagnostic, "level=WARN") == 1 &&
+			strings.Contains(diagnostic, "variable="+variable) &&
+			strings.Contains(diagnostic, "error=\"must be ") &&
+			strings.Contains(diagnostic, "example="+reader.example+"\n")
+		if !complete {
 			t.Errorf("%s: want one warning that names the variable, got %q", name, diagnostic)
 		}
 		if strings.Contains(diagnostic, reader.invalid) {
@@ -88,6 +105,7 @@ func TestSafeBool(t *testing.T) {
 		"EXAMPLE_PRIVATE_ORDERS": {Missing: false, Invalid: true},
 	} {
 		logs := recordWarnings(t)
+		unsetVariable(t, name)
 		if SafeBool(name, fallbacks) != fallbacks.Missing {
 			t.Errorf("%s is not %t when missing", name, fallbacks.Missing)
 		}
@@ -108,10 +126,13 @@ func TestSafeBool(t *testing.T) {
 // TestFloatLimits rejects numbers that would break later comparisons and arithmetic.
 func TestFloatLimits(t *testing.T) {
 	for _, text := range []string{"nan", "NaN", "inf", "-Infinity", "1e999"} {
-		recordWarnings(t)
+		logs := recordWarnings(t)
 		t.Setenv("EXAMPLE_RATIO", text)
 		if ratio := Float("EXAMPLE_RATIO", 0.5); ratio != 0.5 {
 			t.Errorf("%q gives %v, want 0.5", text, ratio)
+		}
+		if strings.Count(logs.String(), "level=WARN") != 1 {
+			t.Errorf("%q logged %q, want one warning", text, logs)
 		}
 	}
 }
